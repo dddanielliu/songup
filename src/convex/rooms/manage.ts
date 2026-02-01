@@ -78,7 +78,7 @@ async function addFallbackSongs(
     // Deliberately don't add the fallback songs directly into the current song in the room object
     // to make users add songs themselves and see that they get added in front of fallback songs
     // Limit to 100 songs
-    for (const song of songs.slice(0, 100)) {
+    for (const [i, song] of songs.slice(0, 100).entries()) {
         await ctx.db.insert("queuedSongs", {
             room: roomId,
             type: "fallback",
@@ -86,6 +86,7 @@ async function addFallbackSongs(
             title: song.title,
             artist: song.artist,
             duration: song.duration,
+            order: i,
         })
     }
 }

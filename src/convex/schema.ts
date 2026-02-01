@@ -10,6 +10,7 @@ const song = {
     // because the queue query will use them to sort the songs.
     // Calling user added songs "addedByUser" places them in front of fallback songs.
     type: v.union(v.literal("addedByUser"), v.literal("fallback")),
+    order: v.number(),
 
     title: v.string(),
     artist: v.string(),
@@ -48,5 +49,6 @@ export default defineSchema({
         ...song,
     })
         .index("by_room_type", ["room", "type"])
-        .index("by_added_by_room", ["addedBy", "room"]),
+        .index("by_added_by_room", ["addedBy", "room"])
+        .index("by_room_order", ["room", "order"]),
 })

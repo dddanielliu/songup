@@ -18,7 +18,7 @@ export const getQueue = query({
     handler: async (ctx, args) => {
         const queue = await ctx.db
             .query("queuedSongs")
-            .withIndex("by_room_type", (q) => q.eq("room", args.roomId))
+            .withIndex("by_room_order", (q) => q.eq("room", args.roomId))
             .order("asc")
             .take(args.numItems ?? 5)
 
@@ -158,10 +158,18 @@ export const addSong = mutation({
                     artist: args.artist,
                     duration: args.duration,
                     type: "addedByUser",
+                    order: 0,
                 },
             })
         } else {
             // room currently has a song playing, so this song should be queued
+            const lastSongInQueue = await ctx.db
+                .query("queuedSongs")
+                .withIndex("by_room_order", (q) => q.eq("room", args.roomId))
+                .order("desc")
+                .first()
+            const order = lastSongInQueue ? lastSongInQueue.order + 1 : 0
+
             await ctx.db.insert("queuedSongs", {
                 room: args.roomId,
                 videoId: args.videoId,
@@ -170,6 +178,7 @@ export const addSong = mutation({
                 title: args.title,
                 artist: args.artist,
                 duration: args.duration,
+                order,
             })
         }
     },
@@ -202,7 +211,7 @@ export const popSong = mutation({
         // Check if there is a song in the queue
         const nextSong = await ctx.db
             .query("queuedSongs")
-            .withIndex("by_room_type", (q) => q.eq("room", args.roomId))
+            .withIndex("by_room_order", (q) => q.eq("room", args.roomId))
             .order("asc")
             .first()
 
@@ -210,7 +219,8 @@ export const popSong = mutation({
         // But if there is a next song, make it the current song and remove that song from the queue
         if (nextSong) {
             // Extract only the song fields, excluding Convex metadata and room field
-            const { addedBy, type, videoId, title, artist, duration } = nextSong
+            const { addedBy, type, videoId, title, artist, duration, order } =
+                nextSong
             await ctx.db.patch(args.roomId, {
                 currentSong: {
                     addedBy,
@@ -219,6 +229,7 @@ export const popSong = mutation({
                     title,
                     artist,
                     duration,
+                    order,
                 },
             })
             await ctx.db.delete(nextSong._id)
@@ -229,3 +240,61 @@ export const popSong = mutation({
         }
     },
 })
+
+export const deleteSong = mutation({
+    args: {
+        queuedSongId: v.id("queuedSongs"),
+    },
+    handler: async (ctx, args) => {
+        const userId = await getAuthUserId(ctx)
+        if (!userId) {
+            throw new Error("User not found")
+        }
+
+        const queuedSong = await ctx.db.get(args.queuedSongId)
+        if (!queuedSong) {
+            throw new Error("Queued song not found")
+        }
+
+        const room = await ctx.db.get(queuedSong.room)
+        if (!room) {
+            throw new Error("Room not found")
+        }
+
+        if (room.host !== (userId as Id<"users">)) {
+            throw new Error("User is not the host of the room")
+        }
+
+        await ctx.db.delete(args.queuedSongId)
+    },
+})
+
+export const reorderQueue = mutation({
+    args: {
+        roomId: v.id("rooms"),
+        songIds: v.array(v.id("queuedSongs")),
+    },
+    handler: async (ctx, args) => {
+        const userId = await getAuthUserId(ctx)
+        if (!userId) {
+            throw new Error("User not found")
+        }
+
+        const room = await ctx.db.get(args.roomId)
+        if (!room) {
+            throw new Error("Room not found")
+        }
+
+        if (room.host !== (userId as Id<"users">)) {
+            throw new Error("User is not the host of the room")
+        }
+
+        for (const [i, songId] of args.songIds.entries()) {
+            await ctx.db.patch(songId, {
+                order: i,
+            })
+        }
+    },
+})
+
+
